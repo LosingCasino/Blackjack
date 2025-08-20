@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Blackjack</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <style>
+    :root {
+      --bg: #1a0000;
+      --table: #400000;
+      --gold: #f0d98c;
+      --red: #b30000;
+      --white: #fff;
+      --black: #000;
+    }
+
+    body {
+      margin: 0;
+      font-family: 'Georgia', serif;
+      background: radial-gradient(ellipse at center, var(--table) 0%, var(--bg) 100%);
+      color: var(--gold);
+      text-align: center;
+    }
+
+    h1 {
+      font-size: 3rem;
+      margin: 20px 0;
+      color: var(--red);
+      text-shadow: 2px 2px var(--black);
+    }
+
+    #game {
+      max-width: 900px;
+      margin: auto;
+      padding: 20px;
+      border: 5px solid gold;
+      border-radius: 20px;
+      background-color: rgba(0, 0, 0, 0.7);
+    }
+
+    .hand {
+      margin: 20px 0;
+    }
+
+    .card-container {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .card {
+      width: 60px;
+      height: 90px;
+      perspective: 600px;
+    }
+
+    .card-inner {
+      width: 100%;
+      height: 100%;
+      transition: transform 0.6s;
+      transform-style: preserve-3d;
+      position: relative;
+    }
+
+    .flip .card-inner {
+      transform: rotateY(180deg);
+    }
+
+    .card-front, .card-back {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      backface-visibility: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: bold;
+      font-size: 18px;
+      border-radius: 6px;
+    }
+
+    .card-front {
+      background: var(--white);
+      color: var(--black);
+      border: 2px solid var(--black);
+    }
+
+    .card-back {
+      background: var(--red);
+      color: var(--gold);
+      border: 2px solid var(--gold);
+      transform: rotateY(180deg);
+    }
+
+    .buttons, .betting {
+      margin: 10px 0;
+    }
+
+    .buttons button, .betting button {
+      background: var(--red);
+      border: 2px solid var(--gold);
+      color: var(--white);
+      font-size: 1rem;
+      padding: 10px 20px;
+      margin: 5px;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+
+    .buttons button:hover, .betting button:hover {
+      background: var(--gold);
+      color: var(--black);
+    }
+
+    .scoreboard, .bank {
+      font-size: 1.1rem;
+      margin-top: 10px;
+    }
+
+    #message {
+      font-size: 1.5rem;
+      margin-top: 15px;
+      color: var(--gold);
+    }
+
+    @media (max-width: 600px) {
+      .card {
+        width: 45px;
+        height: 70px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <h1>♠️ Blackjack ♥️</h1>
+  <div id="game">
+    <div class="bank">Bank: $<span id="bank">1000</span></div>
+    <div class="scoreboard">
+      Wins: <span id="wins">0</span> |
+      Losses: <span id="losses">0</span> |
+      Pushes: <span id="pushes">0</span>
+    </div>
+
+    <div class="betting">
+      <p>Place Your Bet:</p>
+      <button onclick="placeBet(10)">💵 $10</button>
+      <button onclick="placeBet(50)">💵 $50</button>
+      <button onclick="placeBet(100)">💵 $100</button>
+    </div>
+
+    <div class="hand" id="player">
+      <h2>Player's Hand</h2>
+      <div class="card-container" id="player-cards"></div>
+      <div id="player-total"></div>
+    </div>
+
+    <div class="hand" id="dealer">
+      <h2>Dealer's Hand</h2>
+      <div class="card-container" id="dealer-cards"></div>
+      <div id="dealer-total"></div>
+    </div>
+
+    <div class="buttons">
+      <button onclick="hit()">Hit</button>
+      <button onclick="stand()">Stand</button>
+      <button onclick="resetGame()">Restart</button>
+    </div>
+
+    <div id="message"></div>
+  </div>
+
+  <audio id="chipSound" src="https://cdn.pixabay.com/audio/2022/10/26/audio_f1e2f40b85.mp3" preload="auto"></audio>
+  <audio id="cardSound" src="https://cdn.pixabay.com/audio/2022/03/15/audio_2c173b0b95.mp3" preload="auto"></audio>
+
+  <script>
+    const suits = ['♠', '♥', '♦', '♣'];
+    const ranks = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
+    const values = { '2': 2, '3': 3, '4': 4, '5': 5, '6': 6, '7': 7, '8': 8, '9': 9, '10': 10, 'J': 10, 'Q': 10, 'K': 10, 'A': 11 };
+
+    let deck, playerHand = [], dealerHand = [], faceDownCard = null;
+    let bank = 1000, bet = 0, wins = 0, losses = 0, pushes = 0;
+
+    const chipSound = document.getElementById('chipSound');
+    const cardSound = document.getElementById('cardSound');
+
+    function shuffleDeck() {
+      deck = [];
+      for (let suit of suits) {
+        for (let rank of ranks) {
+          deck.push({ rank, suit });
+        }
+      }
+      for (let i = deck.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [deck[i], deck[j]] = [deck[j], deck[i]];
+      }
+    }
+
+    function drawCard() {
+      const card = deck.pop();
+      cardSound.play();
+      return card;
+    }
+
+    function calculate(hand) {
+      let val = 0, aces = 0;
+      for (let card of hand) {
+        val += values[card.rank];
+        if (card.rank === 'A') aces++;
+      }
+      while (val > 21 && aces--) val -= 10;
+      return val;
+    }
+
+    function renderHand(containerId, hand, hideSecond = false) {
+      const container = document.getElementById(containerId);
+      container.innerHTML = '';
+      hand.forEach((card, i) => {
+        const div = document.createElement('div');
+        div.className = 'card' + ((i === 1 && hideSecond) ? '' : ' flip');
+
+        const inner = document.createElement('div');
+        inner.className = 'card-inner';
+
+        const front = document.createElement('div');
+        front.className = 'card-front';
+        front.textContent = `${card.rank}${card.suit}`;
+
+        const back = document.createElement('div');
+        back.className = 'card-back';
+        back.textContent = '🂠';
+
+        inner.appendChild(front);
+        inner.appendChild(back);
+        div.appendChild(inner);
+        container.appendChild(div);
+      });
+    }
+
+    function updateDisplay() {
+      renderHand('player-cards', playerHand);
+      renderHand('dealer-cards', dealerHand, true);
+      document.getElementById('player-total').textContent = `Total: ${calculate(playerHand)}`;
+    }
+
+    function placeBet(amount) {
+      if (bet > 0 || bank < amount) return;
+      bet = amount;
+      bank -= amount;
+      chipSound.play();
+      document.getElementById('bank').textContent = bank;
+      startRound();
+    }
+
+    function startRound() {
+      shuffleDeck();
+      playerHand = [drawCard(), drawCard()];
+      dealerHand = [drawCard(), drawCard()];
+      faceDownCard = dealerHand[1];
+      updateDisplay();
+      document.getElementById('dealer-total').textContent = 'Showing: ' + values[dealerHand[0].rank];
+      document.getElementById('message').textContent = '';
+    }
+
+    function hit() {
+      if (!bet || calculate(playerHand) >= 21) return;
+      playerHand.push(drawCard());
+      updateDisplay();
+      if (calculate(playerHand) > 21) endRound('lose');
+    }
+
+    function stand() {
+      if (!bet) return;
+      revealDealerCard().then(dealerPlay);
+    }
+
+    function sleep(ms) {
+      return new Promise(res => setTimeout(res, ms));
+    }
+
+    async function revealDealerCard() {
+      await sleep(700);
+      renderHand('dealer-cards', dealerHand);
+    }
+
+    async function dealerPlay() {
+      let dealerTotal = calculate(dealerHand);
+      const playerTotal = calculate(playerHand);
+
+      while (dealerTotal < 17 || (dealerTotal < playerTotal && canCheatTo21())) {
+        await sleep(1000);
+        const card = drawCard();
+        dealerHand.push(card);
+        dealerTotal = calculate(dealerHand);
+        renderHand('dealer-cards', dealerHand);
+      }
+
+      if (dealerTotal < playerTotal) {
+        const cheat = findCheatComboTo21();
+        if (cheat) {
+          for (let card of cheat) {
+            await sleep(900);
+            dealerHand.push(card);
+            deck.splice(deck.indexOf(card), 1);
+            renderHand('dealer-cards', dealerHand);
+          }
+        }
+      }
+
+      await sleep(800);
+      resolveOutcome();
+    }
+
+    function canCheatTo21() {
+      return findCheatComboTo21() !== null;
+    }
+
+    function findCheatComboTo21() {
+      const currentVal = calculate(dealerHand);
+      for (let i = 1; i <= 3; i++) {
+        const combos = getCombos(deck, i);
+        for (let combo of combos) {
+          const testHand = dealerHand.concat(combo);
+          const val = calculate(testHand);
+          if (val === 21 && !(combo.length === 2 && combo.some(c => c.rank === 'A') && combo.some(c => values[c.rank] === 10))) {
+            return combo;
+          }
+        }
+      }
+      return null;
+    }
+
+    function getCombos(arr, k) {
+      if (k === 0) return [[]];
+      if (!arr.length) return [];
+      const [first, ...rest] = arr;
+      const withFirst = getCombos(rest, k - 1).map(combo => [first, ...combo]);
+      const withoutFirst = getCombos(rest, k);
+      return [...withFirst, ...withoutFirst];
+    }
+
+    function resolveOutcome() {
+      const playerVal = calculate(playerHand);
+      const dealerVal = calculate(dealerHand);
+      let msg = '';
+      if (playerVal > 21) {
+        msg = 'Player busts. Dealer wins!';
+        losses++;
+      } else if (dealerVal > 21) {
+        msg = 'Dealer busts. Player wins!';
+        wins++;
+        bank += bet * 2;
+      } else if (dealerVal > playerVal) {
+        msg = 'Dealer wins!';
+        losses++;
+      } else if (playerVal > dealerVal) {
+        msg = 'Player wins!';
+        wins++;
+        bank += bet * 2;
+      } else {
+        msg = 'Push!';
+        pushes++;
+        bank += bet;
+      }
+
+      document.getElementById('message').textContent = msg;
+      document.getElementById('bank').textContent = bank;
+      document.getElementById('wins').textContent = wins;
+      document.getElementById('losses').textContent = losses;
+      document.getElementById('pushes').textContent = pushes;
+      bet = 0;
+    }
+
+    function resetGame() {
+      bank = 1000;
+      bet = wins = losses = pushes = 0;
+      document.getElementById('bank').textContent = bank;
+      document.getElementById('wins').textContent = 0;
+      document.getElementById('losses').textContent = 0;
+      document.getElementById('pushes').textContent = 0;
+      playerHand = dealerHand = [];
+      document.getElementById('player-cards').innerHTML = '';
+      document.getElementById('dealer-cards').innerHTML = '';
+      document.getElementById('player-total').textContent = '';
+      document.getElementById('dealer-total').textContent = '';
+      document.getElementById('message').textContent = '';
+    }
+  </script>
+</body>
+</html>
